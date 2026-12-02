@@ -1,0 +1,377 @@
+---
+title: "Appendix"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(ggplot2) #not all packages used in this project, but this is part of a larger code file
+library(dplyr) #which does use all of the packages
+library(scatterplot3d)
+library(MASS)
+library(caret)
+library(glmnet)
+library(car)
+library(MLmetrics)
+library(nnet)
+library(pROC)
+library(multiROC)
+```
+
+```{r}
+rm(list=ls())
+data <- read.csv('data_with_pre_data.csv')
+```
+
+# MLR of PRE-NBA FT% and 3P% vs NBA 3P% for Graph
+```{r}
+FT3P_to_NBA3 <- lm(NBA_FG3_PCT ~ PRE_3P_PCT+PRE_FT_PCT, data=data)
+summary(FT3P_to_NBA3)
+```
+```{r}
+clean_data <- na.omit(data[c("NBA_FG3_PCT", "PRE_3P_PCT", "PRE_FT_PCT", "PRE_COL_or_INT")])
+model <- lm(NBA_FG3_PCT ~ PRE_3P_PCT + PRE_FT_PCT, data = clean_data)
+
+color_factor <- as.factor(clean_data$PRE_COL_or_INT)
+colors <- rainbow(length(levels(color_factor)))[color_factor]
+s3d <- scatterplot3d(clean_data$PRE_3P_PCT, clean_data$PRE_FT_PCT, clean_data$NBA_FG3_PCT,
+                     color = colors, pch = 16,
+                     xlab = "Pre-3P%", ylab = "Pre-FT%", zlab = "NBA 3P%",
+                     main = "Colored by PRE_COL_OR_INT")
+s3d$plane3d(model, lty.box = "solid")
+
+legend("topright", legend = levels(color_factor), 
+       col = rainbow(length(levels(color_factor))), pch = 16)
+```
+
+# MLR of both PRE-NBA FT% and 3P% vs NBA 3P% filtered for 25 attempts
+```{r}
+data_filtered2 <- data %>%
+  filter(PRE_3PA >= 25 & PRE_FTA >= 25 & NBA_FG3A >= 25)
+
+clean_data <- na.omit(data_filtered2[c("NBA_FG3_PCT", "PRE_3P_PCT", "PRE_FT_PCT", "PRE_COL_or_INT")])
+model <- lm(NBA_FG3_PCT ~ PRE_3P_PCT + PRE_FT_PCT, data = clean_data)
+summary(model)
+
+color_factor <- as.factor(clean_data$PRE_COL_or_INT)
+colors <- rainbow(length(levels(color_factor)))[color_factor]
+s3d <- scatterplot3d(clean_data$PRE_3P_PCT, clean_data$PRE_FT_PCT, clean_data$NBA_FG3_PCT,
+                     color = colors, pch = 16,
+                     xlab = "Pre-3P%, >= 25 Attempts", ylab = "Pre-FT%, >= 25 Attempts", zlab = "NBA 3P%, >= 25 Attempts",
+                     main = "Colored by PRE_COL_OR_INT")
+s3d$plane3d(model, lty.box = "solid")
+
+legend("topright", legend = levels(color_factor), 
+       col = rainbow(length(levels(color_factor))), pch = 16)
+```
+
+# Classification of Shooting Ability in the NBA
+```{r}
+data$NBA_3PPG <- round(data$NBA_FG3M / data$NBA_GP, 3)
+
+
+data$NBA_3PPG[is.infinite(data$NBA_3PPG)] <- NA
+data$NBA_3PPG[is.nan(data$NBA_3PPG)] <- NA
+
+classify_3pm <- function(three_ppg) {
+  ifelse(is.na(three_ppg), "BAD",
+  ifelse(three_ppg >= quantile(three_ppg, 0.80, na.rm = TRUE), "GREAT",
+  ifelse(three_ppg >= quantile(three_ppg, 0.60, na.rm = TRUE), "GOOD",
+  ifelse(three_ppg >= quantile(three_ppg, 0.40, na.rm = TRUE), "AVERAGE",
+  ifelse(three_ppg >= quantile(three_ppg, 0.20, na.rm = TRUE), "POOR", "BAD")))))
+}
+
+data$NBA_3PM_CLASS <- classify_3pm(data$NBA_3PPG)
+data$NBA_FG3_PCT_CLASS <- classify_3pm(data$NBA_FG3_PCT)
+```
+```{r}
+head(data[,ncol(data)])
+```
+```{r}
+class_levels <- c("BAD", "POOR", "AVERAGE", "GOOD", "GREAT")
+class_values <- setNames(1:5, class_levels)
+
+data <- data %>%
+  mutate(
+    VOL_VALUE = dplyr::recode(NBA_3PM_CLASS, !!!class_values),
+    EFF_VALUE = dplyr::recode(NBA_FG3_PCT_CLASS, !!!class_values),
+    CLASS_DIFF = abs(VOL_VALUE - EFF_VALUE),
+    NBA_3SHOOTING_CLASS = case_when(
+      is.na(NBA_3PM_CLASS) & is.na(NBA_FG3_PCT_CLASS) ~ NA_character_,
+      is.na(NBA_3PM_CLASS) ~ NBA_FG3_PCT_CLASS,
+      is.na(NBA_FG3_PCT_CLASS) ~ NBA_3PM_CLASS,
+      CLASS_DIFF <= 1 ~ if_else(VOL_VALUE > EFF_VALUE, NBA_3PM_CLASS, NBA_FG3_PCT_CLASS),
+      TRUE ~ if_else(VOL_VALUE < EFF_VALUE, NBA_3PM_CLASS, NBA_FG3_PCT_CLASS)
+    )
+  ) %>%
+  dplyr::select(-VOL_VALUE, -EFF_VALUE, -CLASS_DIFF)
+
+print("Combined shooting class distribution:")
+print(table(data$NBA_3SHOOTING_CLASS, useNA = "always"))
+```
+
+# Backwards Stepwise Selection of Predictors
+```{r}
+X <- data[, 38:66]
+X[is.na(X)] <- 0
+class_levels <- c("BAD", "POOR", "AVERAGE", "GOOD", "GREAT")
+y <- factor(data[, ncol(data)])
+y <- factor(y, levels = class_levels)
+
+# We need to first reduce the amount of variables and remove colinear variables
+df <- data.frame(X, response = y)
+df_scaled <- data.frame(scale(df[, -ncol(df)]), response = df$response)
+
+full_model <- polr(response ~ ., data = df_scaled, Hess = TRUE)
+step_model <- step(full_model, direction = "backward", k = log(1479), trace = FALSE)
+
+```
+
+# Summary of Backwards Stepwise Model
+```{r}
+step_model <- polr(response ~ PRE_FG + PRE_FGA + PRE_FG_PCT + PRE_3PA + PRE_3P_PCT + 
+    PRE_FT + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, data = df_scaled, Hess = TRUE)
+summary(step_model)
+```
+
+# Attempt of Using LASSO Method (code may be incorrectly implemented)
+```{r}
+X <- data[, 38:66]
+X[is.na(X)] <- 0
+class_levels <- c("BAD", "POOR", "AVERAGE", "GOOD", "GREAT")
+y <- factor(data[, ncol(data)])
+y <- factor(y, levels = class_levels)
+
+X_matrix <- as.matrix(X)
+
+lasso_model <- cv.glmnet(X_matrix, y, 
+                        family = "multinomial", 
+                        alpha = 1,
+                        type.measure = "class", 
+                        nfolds = 15,
+                        nlambda = 50)
+
+optimal_lambda <- lasso_model$lambda.min
+print(paste("Optimal lambda:", optimal_lambda))
+
+final_lasso <- glmnet(X_matrix, y, 
+                     family = "multinomial", 
+                     alpha = 1, 
+                     lambda = optimal_lambda)
+invisible(coef(final_lasso)) #they did not end up selecting strictly enough
+```
+
+# First Check for Collinear Predictors and Fix
+```{r}
+vif(step_model)
+```
+```{r}
+predictors <- df_scaled[, c("PRE_FG", "PRE_FGA", "PRE_FG_PCT", "PRE_3PA", 
+    "PRE_3P_PCT", "PRE_FT", "PRE_FT_PCT", "PRE_BLK", "PRE_FG_pct_inc",
+    "PRE_3P_pct_inc")]
+cor_matrix <- cor(predictors)
+print(round(cor_matrix, 3))
+```
+Our main issue is between fga and fg, so we need to drop one of the two. 
+```{r}
+nofg <- polr(response ~ PRE_FGA + PRE_FG_PCT + PRE_3PA + PRE_3P_PCT + 
+    PRE_FT + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, data = df_scaled, Hess = TRUE)
+nofga <- polr(response ~ PRE_FG + PRE_FG_PCT + PRE_3PA + PRE_3P_PCT + 
+    PRE_FT + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, data = df_scaled, Hess = TRUE)
+
+AIC(nofg);AIC(nofga)
+```
+Because the no FG model has the lower AIC, it is the better model.    
+
+# Second Check for Collinear Predictors and Fix
+```{r}
+summary(nofg)
+vif(nofg)
+predictors <- df_scaled[, c("PRE_FG", "PRE_FG_PCT", "PRE_3PA", 
+    "PRE_3P_PCT", "PRE_FT", "PRE_FT_PCT", "PRE_BLK", "PRE_FG_pct_inc",
+    "PRE_3P_pct_inc")]
+cor_matrix <- cor(predictors)
+print(round(cor_matrix, 3))
+```
+Clear issue between pre_ft and pre_fg
+```{r}
+nofg <- polr(response ~ PRE_FG_PCT + PRE_3PA + PRE_3P_PCT + 
+    PRE_FT + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, data = df_scaled, Hess = TRUE)
+noft <- polr(response ~ PRE_FG + PRE_FG_PCT + PRE_3PA + PRE_3P_PCT 
+     + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, data = df_scaled, Hess = TRUE)
+
+AIC(nofg);AIC(noft)
+```
+```{r}
+summary(nofg)
+vif(nofg)
+predictors <- df_scaled[, c("PRE_FG", "PRE_FG_PCT", "PRE_3PA", 
+    "PRE_3P_PCT", "PRE_FT_PCT", "PRE_BLK", "PRE_FG_pct_inc",
+    "PRE_3P_pct_inc")]
+cor_matrix <- cor(predictors)
+print(round(cor_matrix, 3))
+```
+
+# Linear Discriminant Analysis with 5-Fold Cross Validation
+## Creating ROC curve and Confusion Matrix and Other Statistics
+```{r}
+X <- data[, 38:66]
+X[is.na(X)] <- 0
+class_levels <- c("BAD", "POOR", "AVERAGE", "GOOD", "GREAT")
+y <- factor(data[, ncol(data)])
+y <- factor(y, levels = class_levels)
+
+df <- data.frame(X, response = y)
+df_scaled <- data.frame(scale(df[, -ncol(df)]), response = df$response)
+
+set.seed(22222)
+folds <- createFolds(df$response, k = 5)
+
+all_pred <- character(nrow(df_scaled))
+all_actual <- as.character(df_scaled$response)
+all_probs <- matrix(0, nrow = nrow(df_scaled), ncol = length(class_levels))
+colnames(all_probs) <- class_levels
+
+for(i in 1:5) {
+  test_idx <- folds[[i]]
+  train_idx <- setdiff(1:nrow(df_scaled), test_idx)
+  
+  lda_fit <- lda(response ~ PRE_FG_PCT + PRE_3PA + PRE_3P_PCT + 
+    PRE_FT + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, 
+                 data = df_scaled[train_idx, ])
+  
+  pred_obj <- predict(lda_fit, df_scaled[test_idx, ])
+  all_pred[test_idx] <- as.character(pred_obj$class)
+  all_probs[test_idx, ] <- pred_obj$posterior
+}
+
+conf_matrix <- table(Predicted = all_pred, Actual = all_actual)
+LDA_acc <- sum(diag(conf_matrix)) / nrow(data)
+
+all_actual <- factor(all_actual, levels = class_levels)
+all_pred <- factor(all_pred, levels = class_levels)
+
+overall_multiclass_lda <- multiclass.roc(all_actual, all_probs)
+cat("Overall multiclass AUC for LDA:", overall_multiclass_lda$auc, "\n")
+
+fpr_grid <- seq(0, 1, length.out = 200)
+tpr_matrix <- matrix(NA, nrow = length(fpr_grid), ncol = length(class_levels))
+
+for (i in seq_along(class_levels)) {
+  class <- class_levels[i]
+  binary_actual <- factor(ifelse(all_actual == class, class, "Other"),
+                          levels = c("Other", class))
+  class_probs <- all_probs[, class]
+  
+  roc_obj <- roc(response = binary_actual,
+                 predictor = class_probs,
+                 levels = c("Other", class),
+                 positive = class,
+                 quiet = TRUE)
+  cat("AUC of", class, ":", auc(roc_obj), "\n")
+  
+  fpr <- 1 - roc_obj$specificities
+  tpr <- roc_obj$sensitivities
+
+  interp_tpr <- approx(fpr, tpr, xout = fpr_grid, ties = mean, rule = 2)$y
+  tpr_matrix[, i] <- interp_tpr
+}
+
+macro_tpr_lda <- rowMeans(tpr_matrix, na.rm = TRUE)
+macro_auc_lda <- auc(fpr_grid, macro_tpr_lda)
+
+confusionMatrix(data = all_pred, reference = all_actual, mode = "prec_recall")
+```
+
+# Quadratic Discriminant Analysis with 5-Fold Cross Validation
+## Creating ROC curve and Confusion Matrix and Other Statistics
+```{r}
+X <- data[, 38:66]
+X[is.na(X)] <- 0
+class_levels <- c("BAD", "POOR", "AVERAGE", "GOOD", "GREAT")
+y <- factor(data[, ncol(data)])
+y <- factor(y, levels = class_levels)
+
+df <- data.frame(X, response = y)
+df_scaled <- data.frame(scale(df[, -ncol(df)]), response = df$response)
+
+set.seed(22222)
+folds <- createFolds(df_scaled$response, k = 5)
+
+all_pred <- character(nrow(df_scaled))
+all_actual <- as.character(df_scaled$response)
+all_probs <- matrix(0, nrow = nrow(df_scaled), ncol = length(class_levels))
+colnames(all_probs) <- class_levels
+
+for(i in 1:5) {
+  test_idx <- folds[[i]]
+  train_idx <- setdiff(1:nrow(df_scaled), test_idx)
+  
+  qda_fit <-qda(response ~ PRE_FG_PCT + PRE_3PA + PRE_3P_PCT + 
+    PRE_FT + PRE_FT_PCT + PRE_BLK + PRE_FG_pct_inc + PRE_3P_pct_inc, 
+                 data = df_scaled[train_idx, ])
+  
+  pred_obj <- predict(qda_fit, df_scaled[test_idx, ])
+  all_pred[test_idx] <- as.character(pred_obj$class)
+  all_probs[test_idx, ] <- pred_obj$posterior
+}
+
+conf_matrix <- table(Predicted = all_pred, Actual = all_actual)
+QDA_acc <- sum(diag(conf_matrix)) / nrow(data)
+
+all_actual <- factor(all_actual, levels = class_levels)
+all_pred <- factor(all_pred, levels = class_levels)
+
+overall_multiclass_qda <- multiclass.roc(all_actual, all_probs)
+cat("Overall multiclass AUC for QDA:", overall_multiclass_qda$auc, "\n")
+
+fpr_grid <- seq(0, 1, length.out = 200)
+tpr_matrix <- matrix(NA, nrow = length(fpr_grid), ncol = length(class_levels))
+
+for (i in seq_along(class_levels)) {
+  class <- class_levels[i]
+  binary_actual <- factor(ifelse(all_actual == class, class, "Other"),
+                          levels = c("Other", class))
+  class_probs <- all_probs[, class]
+  
+  roc_obj <- roc(response = binary_actual,
+                 predictor = class_probs,
+                 levels = c("Other", class),
+                 positive = class,
+                 quiet = TRUE)
+  cat("AUC of", class, ":", auc(roc_obj), "\n")
+  
+  fpr <- 1 - roc_obj$specificities
+  tpr <- roc_obj$sensitivities
+
+  interp_tpr <- approx(fpr, tpr, xout = fpr_grid, ties = mean, rule = 2)$y
+  tpr_matrix[, i] <- interp_tpr
+}
+
+macro_tpr_qda <- rowMeans(tpr_matrix, na.rm = TRUE)
+macro_auc_qda <- auc(fpr_grid, macro_tpr_qda)
+
+confusionMatrix(data = all_pred, reference = all_actual, mode = "prec_recall")
+```
+
+## LDA Accuracy - QDA Accuracy
+```{r}
+LDA_acc - QDA_acc
+```
+
+## ROC Curve Plot
+```{r}
+plot(fpr_grid, macro_tpr_lda, type = "l", lwd = 2, col = "black",
+     xlab = "1 - Specificity (FPR)", ylab = "Sensitivity (TPR)",
+     main = paste("Macro-average ROC Curves of LDA and QDA"))
+abline(a = 0, b = 1, lty = 2, col = "gray")
+lines(fpr_grid, macro_tpr_qda, lwd = 2, col = "red")
+legend("bottomright",
+       legend = c(paste("LDA (AUC =", round(overall_multiclass_lda$auc, 3), ")"),
+                  paste("QDA (AUC =", round(overall_multiclass_qda$auc, 3), ")")),
+       col = c("black", "red"), lwd = 2)
+```
+
+
