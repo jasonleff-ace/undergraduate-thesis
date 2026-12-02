@@ -3,11 +3,15 @@ All of the files for my Undergraduate Honors Thesis titled "Predicting Individua
 
 Abstract: 
 In the NBA, the value of a player and their career longevity is heavily dependent on the player’s ability to shoot the three point shot based on volume and percentage. Many draft and financial decisions made by NBA Front Offices are determined based on these two metrics of three point shooting, or combined as three point makes per game (or per-minute, as this thesis will examine). The ability to predict the three point performance of an incoming player based on their statistics before entering the NBA is a key indicator of the player’s future success in the NBA. This thesis will explore different methods and attempt to find the best possible model through initial experimentation.  
+
 During this thesis, there are two different types of models that will be examined: quantitative and categorical prediction. These two different approaches were investigated extensively, but each approach has unexplored potential. All of the code used in this thesis and the dataset will be archived in a GitHub repository for statisticians to further examine and improve upon.  
+
 One goal of this thesis is to fill a gap in the publicly available and private subscription websites of having a prediction model for three point shooting performance of an incoming player into the NBA. There are no multivariate predictor models currently available on the internet to accomplish this purpose – although likely many, if not all, NBA teams do have their own private framework – so this will be one of the first published instances of a predictive model available to the public. This framework can be applied to create many different models through changing the response and predictor variables used throughout the code files.  
+
 A final purpose of this thesis is to bridge the expertise of statistics and basketball together into one, and there is an emphasis placed on the interpretability for both communities, who may be unfamiliar with the terminology, mechanics and reasonings of the other. Many concepts will have brief explanations attached to them. On the statistics side, there is an emphasis placed on models that are more interpretable, as the ability to explain the relevance of the model or important variables with the model is essential to contributing to the discussion of the value of a prospect with an NBA Front Office or for similar purposes. 
 
 File Information:
+
 The folder of the DATA 474 project is the initial version of the project that was completed for a course in Fall 2025. 
 
 The .ipynb file contains all of the code to collect the data from Summer 2025, which each website/api has taken measures to prevent scraping. With modifications to avoid rate limiting, all of the code should function properly.
