@@ -1,7 +1,8 @@
 # undergraduate-thesis
 All of the files for my Undergraduate Honors Thesis titled "Predicting Individual NBA Player 3 Point Shooting Performance from Pre-NBA Statistics," through the University of Arizona Franke Honors College, which has not currently been published. It is fully completed and is under consideration to be published. This framework will likely be reopened in completing my Master's Thesis in Statistics and Data Science. Below is the abstract for the thesis, followed by an explanation of the files. 
 
-Abstract: 
+**Abstract:** 
+
 In the NBA, the value of a player and their career longevity is heavily dependent on the player’s ability to shoot the three point shot based on volume and percentage. Many draft and financial decisions made by NBA Front Offices are determined based on these two metrics of three point shooting, or combined as three point makes per game (or per-minute, as this thesis will examine). The ability to predict the three point performance of an incoming player based on their statistics before entering the NBA is a key indicator of the player’s future success in the NBA. This thesis will explore different methods and attempt to find the best possible model through initial experimentation.  
 
 During this thesis, there are two different types of models that will be examined: quantitative and categorical prediction. These two different approaches were investigated extensively, but each approach has unexplored potential. All of the code used in this thesis and the dataset will be archived in a GitHub repository for statisticians to further examine and improve upon.  
@@ -10,7 +11,7 @@ One goal of this thesis is to fill a gap in the publicly available and private s
 
 A final purpose of this thesis is to bridge the expertise of statistics and basketball together into one, and there is an emphasis placed on the interpretability for both communities, who may be unfamiliar with the terminology, mechanics and reasonings of the other. Many concepts will have brief explanations attached to them. On the statistics side, there is an emphasis placed on models that are more interpretable, as the ability to explain the relevance of the model or important variables with the model is essential to contributing to the discussion of the value of a prospect with an NBA Front Office or for similar purposes. 
 
-File Information:
+**File Information:**
 
 The folder of the DATA 474 project is the initial version of the project that was completed for a course in Fall 2025. 
 
